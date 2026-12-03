@@ -1,19 +1,14 @@
-import { Controller, Get, Inject } from '@nestjs/common';
-import { OrdemServicoResponse } from '../application/dto/ordem-servico.dto.response';
-import {
-  FIND_ALL_ORDEM_SERVICO_USE_CASE,
-  FindAllOrdemServicoUseCase,
-} from '../application/use-case/read/findall.ticket.use-case';
+import { Controller, Get } from '@nestjs/common';
+import { QueryBus } from '@nestjs/cqrs';
+import { OrdemServicoReadDto } from '../application/dto/ordem-servico-read.dto';
+import { ListOrdensServicoQuery } from '../application/queries/list-ordens-servico.query';
 
 @Controller('ordem-servico')
 export class FindAllOrdemServicoController {
-  constructor(
-    @Inject(FIND_ALL_ORDEM_SERVICO_USE_CASE)
-    private readonly serviceUseCase: FindAllOrdemServicoUseCase,
-  ) {}
+  constructor(private readonly queryBus: QueryBus) {}
 
   @Get()
-  async findAllOrdemServico(): Promise<OrdemServicoResponse[]> {
-    return await this.serviceUseCase.execute();
+  async findAllOrdemServico(): Promise<OrdemServicoReadDto[]> {
+    return this.queryBus.execute(new ListOrdensServicoQuery());
   }
 }

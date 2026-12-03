@@ -1,4 +1,5 @@
 export interface CreateOrdemServicoInput {
+  id?: string;
   cliente: string;
   veiculo: string;
   problemaRelatado: string;

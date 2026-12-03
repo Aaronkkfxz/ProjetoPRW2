@@ -1,4 +1,3 @@
-import { OrdemServicoEntity } from '../../../domain/entity/ordem-servico.entity';
 import { OrdemServicoWriteRepository } from '../../../domain/ports/ordem-servico.write.repository';
 import { CreateOrdemServicoCommand } from '../create-ordem-servico.command';
 import { CreateOrdemServicoHandler } from './create-ordem-servico.handler';
@@ -17,8 +16,7 @@ describe('CreateOrdemServicoHandler', () => {
   });
 
   it('creates an order and returns only its identifier', async () => {
-    const savedOrder = OrdemServicoEntity.criarNova('order-123', 'Ana', 'Carro', 'Ruído', 'ALTA');
-    repository.criarOrdemServico.mockResolvedValue(savedOrder);
+    repository.criarOrdemServico.mockResolvedValue('order-123');
     const handler = new CreateOrdemServicoHandler(repository);
 
     await expect(

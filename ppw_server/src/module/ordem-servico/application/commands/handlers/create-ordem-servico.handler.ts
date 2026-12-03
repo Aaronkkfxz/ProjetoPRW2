@@ -1,5 +1,5 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { InternalServerErrorException, Inject } from '@nestjs/common';
+import { Inject, InternalServerErrorException } from '@nestjs/common';
 import { OrdemServicoEntity } from '../../../domain/entity/ordem-servico.entity';
 import {
   ORDEM_SERVICO_WRITE_REPOSITORY,
@@ -16,18 +16,18 @@ export class CreateOrdemServicoHandler implements ICommandHandler<CreateOrdemSer
 
   async execute({ input }: CreateOrdemServicoCommand): Promise<string> {
     const entity = OrdemServicoEntity.criarNova(
-      '',
+      input.id ?? '',
       input.cliente,
       input.veiculo,
       input.problemaRelatado,
       input.prioridade ?? 'BAIXA',
     );
-    const created = await this.repository.criarOrdemServico(entity);
+    const createdId = await this.repository.criarOrdemServico(entity);
 
-    if (!created) {
+    if (!createdId) {
       throw new InternalServerErrorException('Erro ao criar a Ordem de Serviço na base de dados.');
     }
 
-    return created.props.id;
+    return createdId;
   }
 }

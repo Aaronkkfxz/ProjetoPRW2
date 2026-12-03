@@ -9,19 +9,22 @@ import { OrdemServicoMapper } from '../mappers/ordem-servico.mappers';
 export class OrdemServicoPrismaWriteRepository implements OrdemServicoWriteRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async criarOrdemServico(entity: OrdemServicoEntity): Promise<OrdemServicoEntity | null> {
+  async criarOrdemServico(entity: OrdemServicoEntity): Promise<string> {
     const data = OrdemServicoMapper.toPrismaFromEntity(entity);
 
     // Aponta para a nova tabela de Ordens de Serviço
-    const osCriada = await this.prisma.ordemServico.create({ data: data as any });
+    const osCriada = await this.prisma.ordemServico.create({
+      data: data as any,
+      select: { id: true },
+    });
 
-    return OrdemServicoMapper.toEntityFromPrisma(osCriada as any);
+    return osCriada.id;
   }
 
-  async updateOrdemServico(entity: OrdemServicoEntity): Promise<OrdemServicoEntity> {
+  async updateOrdemServico(entity: OrdemServicoEntity): Promise<void> {
     const data = OrdemServicoMapper.toPrismaFromEntity(entity);
 
-    const osUpdated = await this.prisma.ordemServico.update({
+    await this.prisma.ordemServico.update({
       where: { id: entity.props.id },
       data: {
         status: data.status as any,
@@ -30,7 +33,6 @@ export class OrdemServicoPrismaWriteRepository implements OrdemServicoWriteRepos
       },
     });
 
-    return OrdemServicoMapper.toEntityFromPrisma(osUpdated as any);
   }
 
   async updateOrdemServicoStatus(id: string, status: Status): Promise<void> {

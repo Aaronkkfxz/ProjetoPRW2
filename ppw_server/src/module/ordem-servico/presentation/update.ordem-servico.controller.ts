@@ -1,23 +1,16 @@
-import { Body, Controller, Inject, Param, Patch } from '@nestjs/common';
-import { OrdemServicoResponse } from '../application/dto/ordem-servico.dto.response';
-import {
-  UPDATE_ORDEM_SERVICO_USE_CASE,
-  UpdateOrdemServicoUseCase,
-} from '../application/use-case/write/update.ordem-servico.use-case';
+import { Body, Controller, Param, Patch } from '@nestjs/common';
+import { CommandBus } from '@nestjs/cqrs';
+import { AdvanceOrdemServicoCommand, AdvanceOrdemServicoInput } from '../application/commands/advance-ordem-servico.command';
 
 @Controller('ordem-servico')
 export class UpdateOrdemServicoController {
-  constructor(
-    @Inject(UPDATE_ORDEM_SERVICO_USE_CASE)
-    private readonly updateOrdemServicoUseCase: UpdateOrdemServicoUseCase,
-  ) {}
+  constructor(private readonly commandBus: CommandBus) {}
 
-  // Define que a rota precisa obrigatoriamente de um ID
   @Patch(':id')
   async updateOrdemServico(
     @Param('id') id: string,
-    @Body() updateData: any, // O payload vem do frontend
-  ): Promise<OrdemServicoResponse> {
-    return await this.updateOrdemServicoUseCase.execute(id, updateData);
+    @Body() updateData: AdvanceOrdemServicoInput,
+  ): Promise<void> {
+    await this.commandBus.execute(new AdvanceOrdemServicoCommand(id, updateData));
   }
 }
