@@ -6,7 +6,6 @@ describe('CreateOrdemServicoHandler', () => {
   const repository = {
     criarOrdemServico: jest.fn(),
     updateOrdemServico: jest.fn(),
-    updateOrdemServicoStatus: jest.fn(),
     deleteOrdemServico: jest.fn(),
     alocarPecaEFaturar: jest.fn(),
   } satisfies jest.Mocked<OrdemServicoWriteRepository>;

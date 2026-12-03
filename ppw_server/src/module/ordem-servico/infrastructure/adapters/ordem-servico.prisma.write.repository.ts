@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../../database/prisma.service';
 import { OrdemServicoEntity } from '../../domain/entity/ordem-servico.entity';
 import { OrdemServicoWriteRepository } from '../../domain/ports/ordem-servico.write.repository';
-import { Status } from '../../domain/value-objects/status.value.object';
 import { OrdemServicoMapper } from '../mappers/ordem-servico.mappers';
 
 @Injectable()
@@ -32,15 +31,6 @@ export class OrdemServicoPrismaWriteRepository implements OrdemServicoWriteRepos
         itensOrcamento: data.itensOrcamento as any,
       },
     });
-
-  }
-
-  async updateOrdemServicoStatus(id: string, status: Status): Promise<void> {
-    // Implementação real para atualizar apenas o status (útil para a Máquina de Estados)
-    await this.prisma.ordemServico.update({
-      where: { id },
-      data: { status: status.value as any },
-    });
   }
 
   async deleteOrdemServico(id: string): Promise<void> {
@@ -48,44 +38,70 @@ export class OrdemServicoPrismaWriteRepository implements OrdemServicoWriteRepos
       where: { id },
     });
   }
+
   async alocarPecaEFaturar(osId: string, pecaId: string, quantidadeUsada: number, autorId: string): Promise<void> {
     try {
-      // O $transaction garante que ou TUDO funciona, ou NADA é salvo (ACID)
+      if (!Number.isInteger(quantidadeUsada) || quantidadeUsada <= 0) {
+        throw new Error('A quantidade faturada deve ser um inteiro maior que zero.');
+      }
+
       await this.prisma.$transaction(async (tx) => {
-        // 1. Baixa Atômica no Estoque (Evita Race Condition)
-        const pecaAtualizada = await tx.pecaEstoque.update({
-          where: { id: pecaId },
-          data: {
-            quantidade: {
-              decrement: quantidadeUsada,
-            },
-          },
+        const ordemServicoAtualizada = await tx.ordemServico.updateMany({
+          where: { id: osId, status: 'EXECUCAO_TRABALHO' },
+          data: { status: 'CONCLUIDO' },
         });
 
-        // 2. Validação Restrita pós-baixa (Rollback se furar estoque)
-        if (pecaAtualizada.quantidade < 0) {
+        if (ordemServicoAtualizada.count !== 1) {
+          const ordemServico = await tx.ordemServico.findUnique({
+            where: { id: osId },
+            select: { id: true },
+          });
+
+          if (!ordemServico) {
+            throw new Error('Ordem de Serviço não encontrada.');
+          }
+
+          throw new Error('A Ordem de Serviço só pode ser faturada no status EXECUCAO_TRABALHO.');
+        }
+
+        const estoqueAtualizado = await tx.pecaEstoque.updateMany({
+          where: { id: pecaId, quantidade: { gte: quantidadeUsada } },
+          data: { quantidade: { decrement: quantidadeUsada } },
+        });
+
+        if (estoqueAtualizado.count !== 1) {
+          const peca = await tx.pecaEstoque.findUnique({
+            where: { id: pecaId },
+            select: { id: true },
+          });
+
+          if (!peca) {
+            throw new Error('Peça de estoque não encontrada.');
+          }
+
           throw new Error('Estoque insuficiente para alocar esta peça.');
         }
 
-        // 3. Atualiza o Status da OS para CONCLUIDO
-        await tx.ordemServico.update({
-          where: { id: osId },
-          data: { status: 'CONCLUIDO' as any }, // O 'as any' resolve o conflito de tipagem
+        const peca = await tx.pecaEstoque.findUnique({
+          where: { id: pecaId },
+          select: { nome: true },
         });
 
-        // 4. Trilha de Auditoria Obrigatória (Audit Log)
+        if (!peca) {
+          throw new Error('Peça de estoque não encontrada.');
+        }
+
         await tx.historicoOS.create({
           data: {
             id_registro: osId,
             estado_anterior: 'EXECUCAO_TRABALHO',
-            novo_estado: 'CONCLUIDO' as any,
+            novo_estado: 'CONCLUIDO',
             autor_id: autorId,
-            justificativa: `Baixa atômica de ${quantidadeUsada}x ${pecaAtualizada.nome} aplicada ao estoque.`,
+            justificativa: `Baixa atômica de ${quantidadeUsada}x ${peca.nome} aplicada ao estoque.`,
           },
         });
       });
     } catch (error) {
-      // 'error as Error' avisa o TypeScript que é seguro ler o .message
       throw new Error(`Falha na transação atômica: ${(error as Error).message}`);
     }
   }
