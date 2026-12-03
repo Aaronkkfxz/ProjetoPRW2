@@ -1,5 +1,11 @@
 import { Module } from '@nestjs/common';
+import { CqrsModule } from '@nestjs/cqrs';
 import { PrismaModule } from '../../database/prisma.module';
+import { AdvanceOrdemServicoHandler } from './application/commands/handlers/advance-ordem-servico.handler';
+import { CreateOrdemServicoHandler } from './application/commands/handlers/create-ordem-servico.handler';
+import { DeleteOrdemServicoHandler } from './application/commands/handlers/delete-ordem-servico.handler';
+import { FaturarOrdemServicoHandler } from './application/commands/handlers/faturar-ordem-servico.handler';
+import { ListOrdensServicoHandler } from './application/queries/handlers/list-ordens-servico.handler';
 
 // 1. Importar Controladores
 import { CreateOrdemServicoController } from './presentation/create.ordem-servico.controller';
@@ -38,6 +44,12 @@ const ordemServicoControllers = [
 ];
 
 const ordemServicoProviders = [
+  CreateOrdemServicoHandler,
+  AdvanceOrdemServicoHandler,
+  DeleteOrdemServicoHandler,
+  FaturarOrdemServicoHandler,
+  ListOrdensServicoHandler,
+
   // Injeção dos Casos de Uso
   {
     provide: CRIAR_ORDEM_SERVICO_USE_CASE,
@@ -70,7 +82,7 @@ const ordemServicoProviders = [
 ];
 
 @Module({
-  imports: [PrismaModule],
+  imports: [CqrsModule, PrismaModule],
   controllers: [...ordemServicoControllers],
   providers: [...ordemServicoProviders],
 })
