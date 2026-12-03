@@ -2,35 +2,33 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { faturarOrdemServicoAction } from '@/features/ordem-servico/api/ordem-servico.action';
-import { OrdemServico } from '@/features/ordem-servico/type/ordem-servico.type';
+import { ORDEM_SERVICO_STATUS } from '@/features/ordem-servico/type/ordem-servico.shared.type';
+import type {
+  OrdemServicoBudgetItem,
+  OrdemServicoStatus,
+} from '@/features/ordem-servico/type/ordem-servico.shared.type';
+import type { UpdateOrdemServicoCommand } from '@/features/ordem-servico/type/ordem-servico-command.type';
+import type { OrdemServicoReadDto } from '@/features/ordem-servico/type/ordem-servico-read.dto';
 import { useState } from 'react';
 
 interface OrdemServicoCardProps {
-  os: OrdemServico;
-  onUpdate: (id: string, data: any) => void;
+  os: OrdemServicoReadDto;
+  onUpdate: (id: string, data: UpdateOrdemServicoCommand) => void | Promise<void>;
   onDelete: (id: string) => void;
 }
 
 export function OrdemServicoCard({ os, onUpdate, onDelete }: OrdemServicoCardProps) {
   const [diagnostico, setDiagnostico] = useState(os.diagnosticoMecanico || '');
-  const [itens, setItens] = useState<any[]>(os.itensOrcamento || []);
+  const [itens, setItens] = useState<OrdemServicoBudgetItem[]>(os.itensOrcamento || []);
   const [novaDescricao, setNovaDescricao] = useState('');
   const [novoValor, setNovoValor] = useState('');
 
   // 1. Definição da Máquina de Estados Finita (FSM)[cite: 14]
-  const order = [
-    'ABERTURA_DIAGNOSTICO',
-    'AGUARDANDO_APROVACAO',
-    'AGUARDANDO_PECAS',
-    'EXECUCAO_TRABALHO',
-    'CONCLUIDO',
-    'ENTREGUE',
-  ];
-
   // Identifica o status atual e calcula qual será a próxima etapa
-  const currentIndex = order.indexOf(os.status);
-  const nextStatus = currentIndex < order.length - 1 ? order[currentIndex + 1] : null;
+  const currentIndex = ORDEM_SERVICO_STATUS.indexOf(os.status);
+  const nextStatus: OrdemServicoStatus | null =
+    currentIndex < ORDEM_SERVICO_STATUS.length - 1 ? ORDEM_SERVICO_STATUS[currentIndex + 1] : null;
+  const billingBlocked = os.status === 'EXECUCAO_TRABALHO' && nextStatus === 'CONCLUIDO';
 
   // Função para adicionar itens ao orçamento dinâmico
   const adicionarItem = () => {
@@ -48,31 +46,17 @@ export function OrdemServicoCard({ os, onUpdate, onDelete }: OrdemServicoCardPro
   };
 
   // 2. Lógica principal de avanço de etapas no fluxo da oficina[cite: 14]
-  const handleAvancarEtapa = async () => {
+  const handleAvancarEtapa = () => {
+    if (!nextStatus || billingBlocked) return;
+
     // A. Transition Guard: Bloqueia transições se o ID estiver ausente
     if (!os.id) {
       alert('Erro Crítico: Esta Ordem de Serviço não tem ID registado.');
       return;
     }
 
-    // B. O "Boss Final": Faturamento e Baixa Atômica de Estoque[cite: 14]
-    // Apenas dispara na transição de EXECUCAO para CONCLUIDO
-    if (os.status === 'EXECUCAO_TRABALHO' && nextStatus === 'CONCLUIDO') {
-      // Usa o 'os.id' verdadeiro da tabela
-      // O ID '1' da peça continua fixo (verifique se existe uma peça ID '1' no banco)
-      const res = await faturarOrdemServicoAction(os.id, '1', 1);
-
-      if (res.success) {
-        console.log(res.message);
-        window.location.reload(); // Recarrega a tela após sucesso
-      } else {
-        alert('FALHA NA TRANSAÇÃO ACID: ' + res.message);
-      }
-      return; // Interrompe a função aqui para não executar o update normal
-    }
-
     // C. Fluxo Normal: Avanço entre as etapas iniciais[cite: 14]
-    const updateData: any = { status: nextStatus };
+    const updateData: UpdateOrdemServicoCommand = { status: nextStatus };
 
     // Adiciona os dados específicos de cada etapa no payload
     if (os.status === 'ABERTURA_DIAGNOSTICO') {
@@ -220,6 +204,13 @@ export function OrdemServicoCard({ os, onUpdate, onDelete }: OrdemServicoCardPro
           </div>
         )}
 
+        {billingBlocked && (
+          <p role="status" className="text-sm text-amber-300">
+            Faturamento indisponível: a API não fornece uma lista de peças de estoque para seleção. O avanço para
+            CONCLUÍDO permanecerá bloqueado até que uma peça real e sua quantidade possam ser selecionadas.
+          </p>
+        )}
+
         <div className="flex items-center justify-between pt-2 border-t mt-4" style={{ borderColor: '#29343B' }}>
           <span className="text-xs font-bold uppercase" style={{ color: '#18A9E0' }}>
             {formatStatus(os.status)}
@@ -231,10 +222,11 @@ export function OrdemServicoCard({ os, onUpdate, onDelete }: OrdemServicoCardPro
               <Button
                 size="sm"
                 onClick={handleAvancarEtapa}
+                disabled={billingBlocked}
                 style={{ backgroundColor: '#18A9E0', color: '#FFF' }}
                 className="hover:opacity-90"
               >
-                Avançar: {formatStatus(nextStatus)}
+                {billingBlocked ? 'Faturamento indisponível' : `Avançar: ${formatStatus(nextStatus)}`}
               </Button>
             )}
 

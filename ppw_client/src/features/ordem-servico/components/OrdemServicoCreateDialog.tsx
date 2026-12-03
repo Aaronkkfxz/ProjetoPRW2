@@ -3,20 +3,23 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { LoaderCircle } from 'lucide-react';
 import { DialogTitle } from 'radix-ui/dialog';
-import React, { useActionState } from 'react';
+import React, { useActionState, useRef } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 
-// Importações atualizadas para os novos ficheiros do domínio
 import { createOrdemServico } from '../api/ordem-servico.action';
-import { OrdemServicoFormData, ordemServicoSchema } from '../schema/ordem-servico.schema';
-import { InitialActionOrdemServicoState, OrdemServicoFormDialogProps } from '../type/ordem-servico.type';
+import { ordemServicoSchema } from '../schema/ordem-servico.schema';
+import type { CreateOrdemServicoFormData } from '../schema/ordem-servico.schema';
+import { InitialActionOrdemServicoState } from '../type/ordem-servico.type';
+import type { OrdemServicoFormDialogProps } from '../type/ordem-servico.type';
 
 export function OrdemServicoCreateDialog({ isOpen, onOpenChange }: OrdemServicoFormDialogProps) {
   const [state, formAction, isPending] = useActionState(createOrdemServico, InitialActionOrdemServicoState);
+  const submissionInProgress = useRef(false);
 
-  const form = useForm<OrdemServicoFormData>({
-    resolver: zodResolver(ordemServicoSchema) as any,
+  const form = useForm<CreateOrdemServicoFormData>({
+    resolver: zodResolver(ordemServicoSchema),
     defaultValues: {
       cliente: '',
       veiculo: '',
@@ -24,6 +27,13 @@ export function OrdemServicoCreateDialog({ isOpen, onOpenChange }: OrdemServicoF
       prioridade: 'BAIXA',
     },
   });
+  const isBusy = isPending || form.formState.isSubmitting;
+
+  React.useEffect(() => {
+    if (!isPending) {
+      submissionInProgress.current = false;
+    }
+  }, [isPending]);
 
   // Reset do formulário ao abrir
   React.useEffect(() => {
@@ -42,15 +52,25 @@ export function OrdemServicoCreateDialog({ isOpen, onOpenChange }: OrdemServicoF
   React.useEffect(() => {
     if (!state) return;
 
+    if (state.retryBlocked) {
+      onOpenChange(false);
+      window.alert(state.message);
+      return;
+    }
+
     if (state.success) {
       onOpenChange(false);
-      console.log('Ordem de Serviço criada com sucesso!!');
+      if (!state.data) {
+        window.alert(state.message);
+      } else {
+        console.log('Ordem de Serviço criada com sucesso!!');
+      }
     }
 
     if (!state.success && state.message) {
       if (state.errors) {
         Object.entries(state.errors).forEach(([field, message]) => {
-          form.setError(field as keyof OrdemServicoFormData, {
+          form.setError(field as keyof CreateOrdemServicoFormData, {
             type: 'server',
             message: Array.isArray(message) ? message[0] : message,
           });
@@ -59,14 +79,14 @@ export function OrdemServicoCreateDialog({ isOpen, onOpenChange }: OrdemServicoF
     }
   }, [state, onOpenChange, form]);
 
-  const onSubmit = (formData: OrdemServicoFormData) => {
-    React.startTransition(async () => {
-      // Evita que a server action reclame de parâmetros ocultos
-      formAction(formData as any);
+  const onSubmit = (formData: CreateOrdemServicoFormData) => {
+    if (isPending || submissionInProgress.current) return;
+
+    submissionInProgress.current = true;
+    React.startTransition(() => {
+      formAction(formData);
     });
   };
-
-  const isBusy = isPending || form.formState.isSubmitting;
 
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -80,6 +100,11 @@ export function OrdemServicoCreateDialog({ isOpen, onOpenChange }: OrdemServicoF
           </DialogTitle>
         </DialogHeader>
         <form id="form-rhf-demo" onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+          {!state.success && !state.retryBlocked && state.message && !state.errors && (
+            <p role="alert" className="text-sm text-red-400">
+              {state.message}
+            </p>
+          )}
           <FieldGroup>
             {/* Campo Cliente */}
             <Controller
@@ -178,16 +203,26 @@ export function OrdemServicoCreateDialog({ isOpen, onOpenChange }: OrdemServicoF
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
+              disabled={isBusy}
               className="border-[#29343B] text-[#A7B0B7] hover:bg-[#29343B] hover:text-white"
             >
               Cancelar
             </Button>
             <Button
               type="submit"
+              disabled={isBusy}
+              aria-busy={isBusy}
               style={{ backgroundColor: '#18A9E0', color: '#FFF' }}
               className="font-bold hover:opacity-90"
             >
-              {isBusy ? 'Salvando...' : 'Abrir O.S.'}
+              {isBusy ? (
+                <span className="inline-flex items-center gap-2" aria-live="polite">
+                  <LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  Salvando...
+                </span>
+              ) : (
+                'Abrir O.S.'
+              )}
             </Button>
           </DialogFooter>
         </form>

@@ -8,21 +8,22 @@ import { useMemo, useState } from 'react';
 import * as Sentry from '@sentry/nextjs';
 
 import { updateOrdemServicoAction } from '../api/ordem-servico.action';
-import { OrdemServico } from '../type/ordem-servico.type';
+import type { OrdemServicoReadDto } from '../type/ordem-servico-read.dto';
 import { getOrdemServicoColumns } from './ordem-servico-columns';
 
 import { OrdemServicoCreateDialog } from './OrdemServicoCreateDialog';
 import { OrdemServicoCard } from '@/components/cards/OrdemServicoCard';
 
 export interface OrdemServicoProps {
-  ordensServico: OrdemServico[];
+  ordensServico: OrdemServicoReadDto[];
+  loadError?: string;
 }
 
-export default function OrdensServicoPage({ ordensServico }: OrdemServicoProps) {
+export default function OrdensServicoPage({ ordensServico, loadError }: OrdemServicoProps) {
   const [globalFilter, setGlobalFilter] = useState('');
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
-  const [osSelecionada, setOsSelecionada] = useState<OrdemServico | null>(null);
+  const [osSelecionada, setOsSelecionada] = useState<OrdemServicoReadDto | null>(null);
 
   // --- INÍCIO: ESTADOS PARA O TESTE DO GLITCHTIP ---
   const [forceError, setForceError] = useState(false);
@@ -45,13 +46,13 @@ export default function OrdensServicoPage({ ordensServico }: OrdemServicoProps) 
   // --- FIM: ESTADOS PARA O TESTE DO GLITCHTIP ---
 
   const handleOpenCreate = () => setIsFormOpen(true);
-  const handleOpenUpdate = (os: OrdemServico) => {
+  const handleOpenUpdate = (os: OrdemServicoReadDto) => {
     setOsSelecionada(os);
     setIsEditOpen(true);
   };
   const handleOpenDelete = (id?: string) => console.log('Deletar OS:', id);
 
-  const columns = useMemo<ColumnDef<OrdemServico>[]>(
+  const columns = useMemo<ColumnDef<OrdemServicoReadDto>[]>(
     () => getOrdemServicoColumns({ onEdit: handleOpenUpdate, onDelete: handleOpenDelete }),
     [],
   );
@@ -87,6 +88,12 @@ export default function OrdensServicoPage({ ordensServico }: OrdemServicoProps) 
           + Nova Ordem de Serviço
         </Button>
       </div>
+
+      {loadError && (
+        <p role="alert" className="rounded-md border border-red-500/50 bg-red-950/30 p-3 text-sm text-red-300">
+          {loadError}
+        </p>
+      )}
 
       <div
         className="border rounded-xl w-full overflow-x-auto shadow-lg"
@@ -136,8 +143,8 @@ export default function OrdensServicoPage({ ordensServico }: OrdemServicoProps) 
           {osSelecionada && (
             <OrdemServicoCard
               os={osSelecionada}
-              onUpdate={async (id, updateData) => {
-                const res = await updateOrdemServicoAction(id, updateData);
+              onUpdate={async (id, command) => {
+                const res = await updateOrdemServicoAction(id, command);
                 if (res.success) {
                   window.location.reload();
                 } else {
