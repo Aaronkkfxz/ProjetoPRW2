@@ -2,11 +2,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ColumnDef } from '@tanstack/react-table';
 import { PencilIcon, Trash2 } from 'lucide-react';
-import { OrdemServico } from '../type/ordem-servico.type';
+import type { OrdemServicoReadDto } from '../type/ordem-servico-read.dto';
 
 interface OrdemServicoColumnsProps {
-  onEdit: (os: OrdemServico) => void;
-  onDelete: (id?: string) => void;
+  onEdit: (os: OrdemServicoReadDto) => void;
+  onDelete: (id: string) => void;
 }
 
 // Função auxiliar para formatar o Enum de status sem os underlines
@@ -15,7 +15,10 @@ const formatStatus = (status: string) => {
   return status.replace(/_/g, ' ');
 };
 
-export const getOrdemServicoColumns = ({ onEdit, onDelete }: OrdemServicoColumnsProps): ColumnDef<OrdemServico>[] => [
+export const getOrdemServicoColumns = ({
+  onEdit,
+  onDelete,
+}: OrdemServicoColumnsProps): ColumnDef<OrdemServicoReadDto>[] => [
   {
     accessorKey: 'id',
     header: () => <span className="hidden sm:inline-block">Cód.</span>,

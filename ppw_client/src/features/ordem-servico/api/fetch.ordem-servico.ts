@@ -1,23 +1,19 @@
-import { OrdemServico } from '../type/ordem-servico.type';
+import { ORDEM_SERVICO_API_URL } from './ordem-servico-api-url';
+import type { OrdemServicoReadDto } from '../type/ordem-servico-read.dto';
 
-// Mantém a porta 8000 que estava a usar na imagem, ou pega da variável de ambiente
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+export async function fetchOrdensServico(): Promise<OrdemServicoReadDto[]> {
+  const response = await fetch(`${ORDEM_SERVICO_API_URL}/ordem-servico`, {
+    cache: 'no-store',
+  });
 
-export async function fetchOrdensServico(): Promise<OrdemServico[]> {
-  try {
-    // Aponta para a nova rota configurada no NestJS
-    const res = await fetch(`${API_URL}/ordem-servico`, {
-      cache: 'no-store', // Garante que a tabela carrega sempre os dados mais recentes do banco
-    });
-
-    if (!res.ok) {
-      console.error('Erro na API:', res.status, res.statusText);
-      return [];
-    }
-
-    return await res.json();
-  } catch (error) {
-    console.error('Falha ao conectar com o back-end:', error);
-    return [];
+  if (!response.ok) {
+    throw new Error(`Falha ao carregar Ordens de Serviço: HTTP ${response.status}.`);
   }
+
+  const payload: unknown = await response.json();
+  if (!Array.isArray(payload)) {
+    throw new Error('A API retornou um formato inválido para a lista de Ordens de Serviço.');
+  }
+
+  return payload as OrdemServicoReadDto[];
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ORDEM_SERVICO_PRIORIDADES } from '../type/ordem-servico.shared.type';
 
 export const ordemServicoSchema = z.object({
   id: z.string().optional(),
@@ -18,22 +19,9 @@ export const ordemServicoSchema = z.object({
     .min(5, 'O problema relatado deve ter no mínimo cinco caracteres.')
     .max(255, 'O problema relatado deve ter no máximo 255 caracteres.'),
 
-  prioridade: z.enum(['BAIXA', 'MEDIA', 'ALTA'], {
+  prioridade: z.enum(ORDEM_SERVICO_PRIORIDADES, {
     message: 'Selecione uma prioridade válida',
   }),
-
-  // O status não é obrigatório na criação inicial (o backend define o padrão),
-  // mas é essencial tê-lo no schema para validar edições posteriores.
-  status: z
-    .enum([
-      'ABERTURA_DIAGNOSTICO',
-      'AGUARDANDO_APROVACAO',
-      'AGUARDANDO_PECAS',
-      'EXECUCAO_TRABALHO',
-      'CONCLUIDO',
-      'ENTREGUE',
-    ])
-    .optional(),
 });
 
-export type OrdemServicoFormData = z.infer<typeof ordemServicoSchema>;
+export type CreateOrdemServicoFormData = z.infer<typeof ordemServicoSchema>;

@@ -12,8 +12,17 @@ export type OrdemServicoProps = {
   prioridade: Prioridade;
   status: Status;
   // 1. Adicionamos o histórico aqui para ele não ser descartado
-  historico?: any[];
+  historico?: HistoricoOrdemServicoProps[];
 } & DefaulTimeStampsProps;
+
+export interface HistoricoOrdemServicoProps {
+  id: string;
+  estado_anterior: string;
+  novo_estado: string;
+  autor_id: string;
+  justificativa?: string | null;
+  timestamp: Date;
+}
 
 export class OrdemServicoEntity extends BaseEntity<OrdemServicoProps> {
   constructor(props: OrdemServicoProps) {
@@ -49,7 +58,7 @@ export class OrdemServicoEntity extends BaseEntity<OrdemServicoProps> {
     diagnosticoMecanico?: string | null,
     itensOrcamento?: any,
     // 2. O método de restauração agora aceita o histórico
-    historico?: any[],
+    historico?: HistoricoOrdemServicoProps[],
   ): OrdemServicoEntity {
     return new OrdemServicoEntity({
       id,
