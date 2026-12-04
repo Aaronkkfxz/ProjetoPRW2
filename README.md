@@ -8,9 +8,9 @@ A arquitetura utiliza **Next.js** no front-end, **NestJS** no back-end e **Postg
 
 Entre os principais recursos e conceitos trabalhados no projeto, destacam-se:
 
-- **Máquina de Estados Finitos (FSM):** definição das etapas do ciclo de vida de uma Ordem de Serviço (O.S.), com regras para controlar as transições de status.
+- **Fluxo de status:** representação das etapas do ciclo de vida de uma Ordem de Serviço (O.S.). O `PATCH` persiste o status enviado sem aplicar novas regras de transição; o faturamento possui sua própria pré-condição de negócio.
 - **Transações ACID:** utilização de transações do Prisma nas operações de faturamento e baixa de peças, buscando manter a consistência dos dados e permitir o rollback em caso de falhas.
-- **Trilha de Auditoria (Audit Log):** registro histórico das alterações de estado e das operações relevantes realizadas nas Ordens de Serviço.
+- **Trilha de Auditoria (Audit Log):** o faturamento registra a transição para `CONCLUIDO` no histórico dentro da mesma transação da baixa de estoque.
 - **Monitoramento de erros (GlitchTip/Sentry):** integração para captura e acompanhamento de exceções e falhas da aplicação.
 - **Docker:** utilização de containers para executar a infraestrutura de monitoramento localmente.
 
@@ -18,9 +18,9 @@ Entre os principais recursos e conceitos trabalhados no projeto, destacam-se:
 
 ## Máquina de Estados Finitos (FSM)
 
-O fluxo de trabalho da oficina é organizado por uma máquina de estados que representa as etapas pelas quais uma Ordem de Serviço pode passar.
+O diagrama representa o fluxo de trabalho previsto para a oficina e as etapas pelas quais uma Ordem de Serviço pode passar.
 
-O diagrama abaixo apresenta as transições previstas no sistema, desde a abertura do atendimento até a entrega do veículo.
+O diagrama abaixo apresenta as transições previstas, desde a abertura do atendimento até a entrega do veículo.
 
 ```mermaid
 stateDiagram-v2
@@ -39,6 +39,205 @@ stateDiagram-v2
 
     ENTREGUE --> [*]
 ```
+
+> **Comportamento implementado:** o `PATCH /ordem-servico/:id` persiste o status recebido, mas não valida se a transição é adjacente no diagrama. O faturamento é uma exceção com regra própria: só aceita uma O.S. em `EXECUCAO_TRABALHO`.
+
+---
+
+## CQRS no módulo Ordem de Serviço
+
+### Objetivo e responsabilidades
+
+CQRS separa o fluxo de escrita do fluxo de leitura da Ordem de Serviço, deixando explícita a intenção de cada operação. Commands alteram o estado por meio de Handlers e do repositório de escrita; Queries consultam os dados e os projetam em um `OrdemServicoReadDto` voltado às telas. Os dois fluxos usam a persistência Prisma/PostgreSQL existente; não foi introduzido Event Sourcing.
+
+No NestJS, `CommandBus` encaminha cada Command ao seu CommandHandler registrado, e `QueryBus` encaminha cada Query ao seu QueryHandler. Os Handlers coordenam a operação e usam os ports de repositório do domínio; os adapters Prisma implementam esses ports. O módulo importa `CqrsModule` e registra os Handlers, Controllers e providers dos repositórios.
+
+O backend mantém a entidade e os Value Objects no domínio. O QueryHandler transforma entidades em Read DTOs por meio de `OrdemServicoReadMapper`; o frontend não importa entidades do ORM. Os tipos TypeScript do frontend descrevem os contratos HTTP de forma separada, mas não são compartilhados por um pacote de código entre as duas aplicações.
+
+### Estrutura implementada
+
+```text
+ppw_server/src/module/ordem-servico/
+├── application/
+│   ├── commands/
+│   │   ├── advance-ordem-servico.command.ts
+│   │   ├── create-ordem-servico.command.ts
+│   │   ├── delete-ordem-servico.command.ts
+│   │   ├── faturar-ordem-servico.command.ts
+│   │   └── handlers/
+│   │       ├── advance-ordem-servico.handler.ts
+│   │       ├── advance-ordem-servico.handler.spec.ts
+│   │       ├── create-ordem-servico.handler.ts
+│   │       ├── create-ordem-servico.handler.spec.ts
+│   │       ├── delete-ordem-servico.handler.ts
+│   │       ├── delete-ordem-servico.handler.spec.ts
+│   │       ├── faturar-ordem-servico.handler.ts
+│   │       └── faturar-ordem-servico.handler.spec.ts
+│   ├── queries/
+│   │   ├── list-ordens-servico.query.ts
+│   │   ├── ordem-servico-read.mapper.ts
+│   │   └── handlers/
+│   │       ├── list-ordens-servico.handler.ts
+│   │       └── list-ordens-servico.handler.spec.ts
+│   └── dto/
+│       ├── ordem-servico.dto.request.ts
+│       └── ordem-servico-read.dto.ts
+├── domain/
+│   ├── entity/ordem-servico.entity.ts
+│   ├── ports/ordem-servico.read.repository.ts
+│   ├── ports/ordem-servico.write.repository.ts
+│   └── value-objects/
+│       ├── prioridade.value.object.ts
+│       └── status.value.object.ts
+├── infrastructure/
+│   ├── adapters/
+│   │   ├── ordem-servico.prisma.read.repository.ts
+│   │   ├── ordem-servico.prisma.write.repository.ts
+│   │   └── ordem-servico.prisma.billing.integration.spec.ts
+│   └── mappers/ordem-servico.mappers.ts
+├── presentation/
+│   ├── create.ordem-servico.controller.ts
+│   ├── delete.ordem-servico.controller.ts
+│   ├── faturar.ordem-servico.controller.ts
+│   ├── findall.ordem-servico.controller.ts
+│   └── update.ordem-servico.controller.ts
+└── ordem-servico.module.ts
+```
+
+`application/commands` contém os Commands e seus Handlers de criação, atualização, exclusão e faturamento. `application/queries` contém a Query de listagem, seu Handler e o mapper de leitura. `application/dto` contém o request de escrita e o Read DTO. `domain` define entidade, Value Objects e ports. `infrastructure` implementa os repositórios Prisma e os mappers de persistência. `presentation` expõe as rotas HTTP; `ordem-servico.module.ts` registra e conecta esses componentes.
+
+No Next.js, a implementação está organizada assim:
+
+```text
+ppw_client/src/features/ordem-servico/
+├── api/
+│   ├── fetch.ordem-servico.ts
+│   ├── ordem-servico.action.ts
+│   └── ordem-servico-api-url.ts
+├── components/
+│   ├── OrdemServico.tsx
+│   ├── OrdemServicoCreateDialog.tsx
+│   └── ordem-servico-columns.tsx
+├── schema/ordem-servico.schema.ts
+└── type/
+    ├── ordem-servico-command.type.ts
+    ├── ordem-servico-read.dto.ts
+    ├── ordem-servico.shared.type.ts
+    └── ordem-servico.type.ts
+```
+
+`api/ordem-servico.action.ts` contém as Server Actions; `api/fetch.ordem-servico.ts` faz a consulta da página `ppw_client/src/app/ordem-servico/page.tsx`; `api/ordem-servico-api-url.ts` centraliza a URL, usando `NEXT_PUBLIC_API_URL` ou `http://localhost:3001`. Os contratos de escrita ficam em `type/ordem-servico-command.type.ts`, a projeção de leitura em `type/ordem-servico-read.dto.ts`, e status, prioridade e item de orçamento em `type/ordem-servico.shared.type.ts`. O schema do formulário fica em `schema/ordem-servico.schema.ts`. O cartão de edição usado pela tela está em `ppw_client/src/components/cards/OrdemServicoCard.tsx`.
+
+### Fluxo de escrita (Commands)
+
+```mermaid
+flowchart LR
+    UI["Next.js: formulário/cartão<br/>criação e atualização"] --> SA["ordem-servico.action.ts<br/>Server Action"]
+    SA --> HTTP["NestJS HTTP Controller"]
+    HTTP --> CB["CommandBus"]
+    CB -->|CreateOrdemServicoCommand| CREATE["CreateOrdemServicoHandler"]
+    CB -->|AdvanceOrdemServicoCommand| ADVANCE["AdvanceOrdemServicoHandler"]
+    CB -->|DeleteOrdemServicoCommand| DELETE["DeleteOrdemServicoHandler"]
+    CB -->|FaturarOrdemServicoCommand| BILL["FaturarOrdemServicoHandler"]
+
+    CREATE --> WRITE_PORT["Write repository port"]
+    DELETE --> WRITE_PORT
+    BILL --> WRITE_PORT
+
+    ADVANCE -->|findOrdemServicoById(id)| READ_PORT["Read repository port<br/>consulta interna, sem Query independente"]
+    READ_PORT --> READ_ADAPTER["OrdemServicoPrismaReadRepository"]
+    READ_ADAPTER -->|findUnique + histórico| DB[("PostgreSQL via Prisma")]
+    DB --> READ_ADAPTER
+    READ_ADAPTER -->|OrdemServicoEntity| ADVANCE
+    ADVANCE --> VALIDATE["Verificar existência;<br/>validar/aplicar campos do Command"]
+    VALIDATE --> WRITE_PORT
+
+    WRITE_PORT --> WRITE_ADAPTER["OrdemServicoPrismaWriteRepository"]
+    WRITE_ADAPTER --> DB
+```
+
+O módulo também registra Controllers e Handlers para `DELETE` e faturamento. A Server Action de exclusão existe, mas o botão de exclusão da interface continua desconectado dela. A rota e a Server Action de faturamento existem, porém o cartão bloqueia o avanço para `CONCLUIDO` e não chama essa Action enquanto não houver uma integração de consulta/seleção de peças.
+
+Na atualização, o `AdvanceOrdemServicoHandler` primeiro carrega a O.S. pelo repositório de leitura e depois persiste os campos fornecidos pelo repositório de escrita.
+
+Exemplos dos contratos HTTP:
+
+**Criar O.S. — `POST /ordem-servico`**
+
+```json
+{
+  "cliente": "Ana Souza",
+  "veiculo": "Veículo exemplo",
+  "problemaRelatado": "Ruído na suspensão dianteira",
+  "prioridade": "MEDIA"
+}
+```
+
+O `CreateOrdemServicoHandler` cria a entidade e o repositório retorna o ID. O Controller responde com esse ID como texto puro (`string`), não como objeto JSON. A Server Action lê o corpo como texto e revalida as páginas após sucesso.
+
+**Atualizar status/dados — `PATCH /ordem-servico/:id`**
+
+```json
+{
+  "status": "AGUARDANDO_APROVACAO",
+  "diagnosticoMecanico": "Diagnóstico registrado"
+}
+```
+
+O `AdvanceOrdemServicoHandler` carrega a entidade, aplica os campos fornecidos (`status`, `diagnosticoMecanico` e/ou `itensOrcamento`) e persiste pelo repositório de escrita. O Command retorna `void`. O status enviado é persistido, sem novas regras de transição da FSM.
+
+**Excluir O.S. — `DELETE /ordem-servico/:id`**
+
+O `DeleteOrdemServicoHandler` delega a exclusão ao repositório e retorna `void`. A Server Action correspondente existe, mas a interface não a invoca.
+
+**Faturar O.S. — `POST /ordem-servico/:id/faturar`**
+
+```json
+{
+  "pecaId": "id-real-da-peca",
+  "quantidadeUsada": 2
+}
+```
+
+O `FaturarOrdemServicoHandler` retorna `void`; após executar o Command, o Controller responde com um objeto de sucesso e mensagem. O backend só permite faturar quando o status é `EXECUCAO_TRABALHO`, exige quantidade inteira positiva e estoque suficiente, e impede faturamento duplicado.
+
+### Fluxo de leitura (Query)
+
+A listagem é feita pelo Server Component da página por meio de `fetchOrdensServico()` — não por uma Server Action. A função usa `GET /ordem-servico` com `cache: 'no-store'`.
+
+```mermaid
+sequenceDiagram
+    participant Page as Next.js Server Component
+    participant Fetch as fetchOrdensServico()
+    participant Controller as FindAllOrdemServicoController
+    participant Bus as QueryBus
+    participant Handler as ListOrdensServicoHandler
+    participant Repo as Read repository / adapter Prisma
+    participant DB as PostgreSQL
+
+    Page->>Fetch: solicitar lista
+    Fetch->>Controller: GET /ordem-servico
+    Controller->>Bus: execute(ListOrdensServicoQuery)
+    Bus->>Handler: encaminhar Query
+    Handler->>Repo: findOrdemServicoAll()
+    Repo->>DB: findMany + histórico ordenado por timestamp
+    DB-->>Repo: dados persistidos
+    Repo-->>Handler: entidades
+    Handler->>Handler: OrdemServicoReadMapper.toDto()
+    Handler-->>Bus: OrdemServicoReadDto[]
+    Bus-->>Controller: projeções
+    Controller-->>Fetch: resposta JSON
+    Fetch-->>Page: OrdemServicoReadDto[]
+```
+
+`ListOrdensServicoHandler` não altera dados: consulta o repositório de leitura e mapeia as entidades para `OrdemServicoReadDto[]`. A projeção contém os campos usados pela interface — dados principais da O.S., diagnóstico, itens do orçamento, prioridade, status e histórico. O timestamp `Date` do backend é serializado como string ISO no JSON recebido pelo Next.js.
+
+### Regras e limitações documentadas
+
+- O faturamento executa uma transação Prisma que inclui a mudança de status para `CONCLUIDO`, a baixa condicional do estoque e a criação do histórico. Uma falha em qualquer etapa provoca rollback. A interface mantém o faturamento bloqueado porque não existe, neste fluxo, uma consulta de peças que permita selecionar um `pecaId` real e uma quantidade.
+- O schema Prisma guarda `itensOrcamento` como JSON (`descricao` e `valor`) e não define relacionamento entre `OrdemServico` e `PecaEstoque`. O ID da peça usado no faturamento não é obtido do orçamento.
+- A suíte de integração PostgreSQL está preparada em `infrastructure/adapters/ordem-servico.prisma.billing.integration.spec.ts` e usa `ORDENS_SERVICO_TEST_DATABASE_URL`, com uma verificação para banco de teste. Ela não foi executada na validação desta refatoração porque não havia um banco PostgreSQL descartável disponível.
+- O ESLint do frontend mantém problemas preexistentes em `ppw_client/eslint.config.mjs`: `prettierRecommended` e `tseslint` são referenciados sem definição/importação nessa configuração. A configuração não foi alterada nesta etapa.
 
 ---
 
@@ -80,8 +279,9 @@ erDiagram
     }
 
     ORDEM_SERVICO ||--o{ HISTORICO_OS : possui
-    ORDEM_SERVICO }|--|{ PECA_ESTOQUE : utiliza
 ```
+
+`itensOrcamento` é JSON e não há uma relação Prisma direta entre `OrdemServico` e `PecaEstoque`; a operação de faturamento recebe o ID da peça separadamente.
 
 ---
 
